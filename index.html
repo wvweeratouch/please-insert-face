@@ -21,9 +21,9 @@
         #wrap { position: relative; }
         canvas {
             display: block;
-            border-radius: 12px;
+            border-radius: 4px;
             max-width: 94vw;
-            max-height: 72vh;
+            max-height: 76vh;
         }
         video { display: none; }
         #overlay {
@@ -33,7 +33,7 @@
             align-items: center;
             justify-content: center;
             background: rgba(5,5,8,0.95);
-            border-radius: 12px;
+            border-radius: 4px;
             z-index: 2;
             transition: opacity 0.6s;
             gap: 12px;
@@ -96,7 +96,8 @@
     <script type="module">
     // ══════════════════════════════════════════════
     //  PLEASE INSERT FACE — ACC CREATORS 2026
-    //  Face-in-hole web prototype
+    //  Face-in-hole BOARD prototype
+    //  Board is FIXED — face detection only for expressions
     // ══════════════════════════════════════════════
 
     import { FaceLandmarker, FilesetResolver }
@@ -106,10 +107,28 @@
     const W = 640, H = 480;
     const EXP_SMOOTH = 0.3;
 
+    // ── Fixed board layout ───────────────────────
+    // All positions are FIXED — like a real face-in-hole board
+    const BOARD = {
+        // board outline
+        x: 30, y: 15, w: 580, h: 450, r: 12,
+        // face hole (fixed oval)
+        hole: { cx: 320, cy: 155, rx: 72, ry: 88 },
+        // ears (base positions)
+        earL: { bx: 248, by: 82, w: 42, h: 75 },
+        earR: { bx: 392, by: 82, w: 42, h: 75 },
+        // body
+        body: { cx: 320, top: 230, w: 185, h: 180 },
+        // paws
+        pawL: { x: 258, y: 390 },
+        pawR: { x: 382, y: 390 },
+        // tail
+        tail: { sx: 395, sy: 320 }
+    };
+
     // ── State ────────────────────────────────────
     let fl, vid, cvs, ctx;
     const S = {
-        face: null,
         exp: { smile: 0, surprise: 0, mouth: 0, frown: 0 },
         particles: [],
         hasFace: false
@@ -121,8 +140,6 @@
     const $ = id => document.getElementById(id);
 
     // ── Helpers ──────────────────────────────────
-    const lm = (f, i) => ({ x: (1 - f[i].x) * W, y: f[i].y * H });
-    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     const cl = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const hs = (h, s, l, a) => a !== undefined
         ? `hsla(${h},${s}%,${l}%,${a})`
@@ -145,7 +162,6 @@
         try {
             fl = await FaceLandmarker.createFromOptions(vision, opts);
         } catch {
-            // GPU failed, try CPU
             delete opts.baseOptions.delegate;
             fl = await FaceLandmarker.createFromOptions(vision, opts);
         }
@@ -200,7 +216,26 @@
         ctx.fillRect(0, 0, W, H);
     }
 
-    // -- Ears --
+    // -- Board outline --
+    function drawBoard(c) {
+        const { x, y, w, h, r } = BOARD;
+        const { h: ch, s, l } = c;
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+        ctx.strokeStyle = hs(ch, s - 20, l - 10, 0.4);
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        // inner shadow
+        ctx.strokeStyle = hs(ch, s - 20, l + 5, 0.08);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(x + 6, y + 6, w - 12, h - 12, r - 2);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    // -- Ears (fixed position) --
     function drawEar(bx, by, w, h, ang, c) {
         ctx.save();
         ctx.translate(bx, by);
@@ -224,28 +259,24 @@
         ctx.restore();
     }
 
-    function drawEars(f, c) {
-        const top = lm(f, 10), lc = lm(f, 234), rc = lm(f, 454);
-        const fw = dist(lc, rc);
-        const eh = fw * .55, ew = fw * .3;
+    function drawEars(c) {
         const perk = S.exp.smile * 0.15;
         const flat = S.exp.surprise * 0.2;
-        drawEar(lc.x + fw * .1, top.y + 4, ew, eh, -0.3 - perk + flat, c);
-        drawEar(rc.x - fw * .1, top.y + 4, ew, eh, 0.3 + perk - flat, c);
+        const eL = BOARD.earL, eR = BOARD.earR;
+        drawEar(eL.bx, eL.by, eL.w, eL.h, -0.3 - perk + flat, c);
+        drawEar(eR.bx, eR.by, eR.w, eR.h, 0.3 + perk - flat, c);
     }
 
-    // -- Body --
-    function drawBody(f, c, t) {
-        const chin = lm(f, 152), lc = lm(f, 234), rc = lm(f, 454), top = lm(f, 10);
-        const fw = dist(lc, rc), fh = dist(top, chin);
+    // -- Body (fixed position) --
+    function drawBody(c, t) {
+        const B = BOARD.body;
         const { h, s, l } = c;
 
         const breath = 1 + Math.sin(t * 1.5) * 0.015 + S.exp.mouth * 0.03;
         const puff = 1 + S.exp.surprise * 0.12;
-        const bw = fw * 1.3 * breath * puff;
-        const bh = fh * 1.1;
-        const bx = (lc.x + rc.x) / 2;
-        const by = chin.y - fh * 0.06;
+        const bw = B.w * breath * puff;
+        const bh = B.h;
+        const bx = B.cx, by = B.top;
 
         ctx.save();
         const glow = 18 + S.exp.smile * 22 + S.exp.surprise * 12;
@@ -293,66 +324,65 @@
         ctx.restore();
         ctx.restore();
 
-        // paws
-        drawPaws(bx, by + bh * .85, bw * .33, c);
-        // tail
-        drawTail(bx + bw * .4, by + bh * .55, bw, c, t);
+        // paws (fixed)
+        drawPaws(c);
+        // tail (fixed, but wags)
+        drawTail(c, t);
     }
 
-    // -- Paws --
-    function drawPaws(cx, y, spread, c) {
+    // -- Paws (fixed) --
+    function drawPaws(c) {
         const { h, s, l } = c;
-        [-1, 1].forEach(side => {
-            const px = cx + side * spread;
+        [BOARD.pawL, BOARD.pawR].forEach(p => {
             ctx.beginPath();
-            ctx.ellipse(px, y, 11, 8, 0, 0, Math.PI * 2);
+            ctx.ellipse(p.x, p.y, 12, 9, 0, 0, Math.PI * 2);
             ctx.fillStyle = hs(h, s, l - 4);
             ctx.fill();
             for (let t = -1; t <= 1; t++) {
                 ctx.beginPath();
-                ctx.ellipse(px + t * 6, y - 8, 3, 4, 0, 0, Math.PI * 2);
+                ctx.ellipse(p.x + t * 7, p.y - 9, 3.5, 4.5, 0, 0, Math.PI * 2);
                 ctx.fillStyle = hs(h + 8, s - 8, l + 16, 0.55);
                 ctx.fill();
             }
         });
     }
 
-    // -- Tail --
-    function drawTail(sx, sy, bw, c, t) {
+    // -- Tail (fixed position, wags with expression) --
+    function drawTail(c, t) {
         const { h, s, l } = c;
+        const T = BOARD.tail;
         const wag = Math.sin(t * (2 + S.exp.smile * 4)) * (8 + S.exp.smile * 18);
         ctx.save();
         ctx.shadowBlur = 8;
         ctx.shadowColor = hs(h, s, l + 10, 0.25);
         ctx.beginPath();
-        ctx.moveTo(sx, sy);
+        ctx.moveTo(T.sx, T.sy);
         ctx.bezierCurveTo(
-            sx + bw * .28, sy - 8 + wag * .4,
-            sx + bw * .45, sy - 45 + wag,
-            sx + bw * .38, sy - 85 + wag * .6
+            T.sx + 50, T.sy - 8 + wag * .4,
+            T.sx + 85, T.sy - 45 + wag,
+            T.sx + 72, T.sy - 85 + wag * .6
         );
         ctx.strokeStyle = hs(h, s, l);
         ctx.lineWidth = 9;
         ctx.lineCap = 'round';
         ctx.stroke();
         ctx.beginPath();
-        ctx.arc(sx + bw * .38, sy - 85 + wag * .6, 6, 0, Math.PI * 2);
+        ctx.arc(T.sx + 72, T.sy - 85 + wag * .6, 6, 0, Math.PI * 2);
         ctx.fillStyle = hs(h + 5, s - 8, l + 14);
         ctx.fill();
         ctx.restore();
     }
 
-    // -- Face hole (webcam in oval) --
-    function drawFace(f) {
-        const top = lm(f, 10), chin = lm(f, 152), lc = lm(f, 234), rc = lm(f, 454);
-        const cx = (lc.x + rc.x) / 2, cy = (top.y + chin.y) / 2;
-        const rx = dist(lc, rc) * .48, ry = dist(top, chin) * .5;
+    // -- Face hole: FIXED oval, shows webcam through it --
+    function drawFaceHole(hasFace) {
+        const { cx, cy, rx, ry } = BOARD.hole;
 
+        // draw webcam through fixed hole
         ctx.save();
         ctx.beginPath();
         ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
         ctx.clip();
-        // draw mirrored webcam
+        // mirrored webcam
         ctx.save();
         ctx.translate(W, 0);
         ctx.scale(-1, 1);
@@ -360,43 +390,63 @@
         ctx.restore();
         ctx.restore();
 
-        // subtle border ring
+        // hole border ring
         ctx.beginPath();
-        ctx.ellipse(cx, cy, rx + 1, ry + 1, 0, 0, Math.PI * 2);
-        ctx.strokeStyle = hs(32, 35, 55, 0.12);
-        ctx.lineWidth = 2;
+        ctx.ellipse(cx, cy, rx + 2, ry + 2, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = hs(32, 30, 45, 0.35);
+        ctx.lineWidth = 3;
         ctx.stroke();
+
+        // "PLEASE INSERT FACE" when no face detected
+        if (!hasFace) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+            ctx.clip();
+            // dim overlay on the hole
+            ctx.fillStyle = 'rgba(5, 5, 8, 0.55)';
+            ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
+            // text
+            ctx.fillStyle = '#d4a574';
+            ctx.font = '13px Georgia, serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('PLEASE', cx, cy - 14);
+            ctx.fillText('INSERT', cx, cy + 2);
+            ctx.fillText('FACE', cx, cy + 18);
+            ctx.restore();
+        }
     }
 
-    // -- Cat nose overlay --
-    function drawNose(f) {
-        const n = lm(f, 4);
+    // -- Cat nose (fixed position, center of hole) --
+    function drawNose(hasFace) {
+        if (!hasFace) return;
+        const { cx, cy } = BOARD.hole;
+        // nose at lower third of face hole
+        const ny = cy + BOARD.hole.ry * 0.25;
         ctx.beginPath();
-        ctx.moveTo(n.x - 5, n.y);
-        ctx.lineTo(n.x + 5, n.y);
-        ctx.lineTo(n.x, n.y + 6);
+        ctx.moveTo(cx - 5, ny);
+        ctx.lineTo(cx + 5, ny);
+        ctx.lineTo(cx, ny + 6);
         ctx.closePath();
-        ctx.fillStyle = 'rgba(210,140,140,0.35)';
+        ctx.fillStyle = 'rgba(210,140,140,0.3)';
         ctx.fill();
     }
 
-    // -- Particles --
-    function tickParticles(f, c) {
-        if (f) {
-            const chin = lm(f, 152), lc = lm(f, 234), rc = lm(f, 454);
-            const cx = (lc.x + rc.x) / 2;
-            const rate = S.exp.smile + S.exp.surprise * 0.5;
-            if (Math.random() < rate * 2.5) {
-                S.particles.push({
-                    x: cx + (Math.random() - .5) * 90,
-                    y: chin.y + Math.random() * 70,
-                    vx: (Math.random() - .5) * .4,
-                    vy: -Math.random() * 1.2 - 0.4,
-                    life: 1,
-                    sz: Math.random() * 2.5 + 1,
-                    hue: c.h + (Math.random() - .5) * 25
-                });
-            }
+    // -- Particles (from fixed body area) --
+    function tickParticles(c) {
+        const B = BOARD.body;
+        const rate = S.exp.smile + S.exp.surprise * 0.5;
+        if (Math.random() < rate * 2.5) {
+            S.particles.push({
+                x: B.cx + (Math.random() - .5) * 100,
+                y: B.top + Math.random() * 80,
+                vx: (Math.random() - .5) * .4,
+                vy: -Math.random() * 1.2 - 0.4,
+                life: 1,
+                sz: Math.random() * 2.5 + 1,
+                hue: c.h + (Math.random() - .5) * 25
+            });
         }
         S.particles = S.particles.filter(p => {
             p.x += p.vx; p.y += p.vy; p.life -= 0.014;
@@ -413,40 +463,6 @@
         });
     }
 
-    // -- Ghost (no face detected) --
-    function drawGhost(t) {
-        const cx = W / 2, cy = H / 2 - 25;
-        const a = (Math.sin(t * 2) * .1 + .9) * 0.18;
-        ctx.save();
-        ctx.globalAlpha = a;
-        ctx.strokeStyle = '#d4a574';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([8, 8]);
-        // face oval
-        ctx.beginPath();
-        ctx.ellipse(cx, cy - 10, 58, 72, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        // ears
-        ctx.beginPath(); ctx.moveTo(cx - 52, cy - 58);
-        ctx.quadraticCurveTo(cx - 38, cy - 115, cx - 18, cy - 62); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(cx + 52, cy - 58);
-        ctx.quadraticCurveTo(cx + 38, cy - 115, cx + 18, cy - 62); ctx.stroke();
-        // body
-        ctx.beginPath();
-        ctx.ellipse(cx, cy + 95, 70, 55, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-        // instruction text
-        ctx.save();
-        ctx.globalAlpha = 0.4 + Math.sin(t * 1.5) * 0.12;
-        ctx.fillStyle = '#d4a574';
-        ctx.font = '15px Georgia, serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('position your face in the frame', cx, cy + 190);
-        ctx.restore();
-    }
-
     // -- Debug overlay --
     function drawDebug(ts) {
         fc++;
@@ -460,6 +476,7 @@
         ctx.fillText('Surprise: ' + S.exp.surprise.toFixed(2), 8, 42);
         ctx.fillText('Mouth: ' + S.exp.mouth.toFixed(2), 8, 55);
         ctx.fillText('Frown: ' + S.exp.frown.toFixed(2), 8, 68);
+        ctx.fillText('Face: ' + (S.hasFace ? 'YES' : 'no'), 8, 81);
     }
 
     // ── Main loop ────────────────────────────────
@@ -470,27 +487,32 @@
         const t = ts / 1000;
         const res = fl.detectForVideo(vid, ts);
 
-        drawBg();
-
+        // detect expressions (face position not used for drawing)
         if (res.faceLandmarks && res.faceLandmarks.length > 0) {
-            const f = res.faceLandmarks[0];
-            S.face = f;
             S.hasFace = true;
             procExp(res.faceBlendshapes);
-            const c = creatureColor(S.exp, t);
-
-            drawBody(f, c, t);
-            drawEars(f, c);
-            drawFace(f);
-            drawNose(f);
-            tickParticles(f, c);
-            drawParticles();
         } else {
             S.hasFace = false;
-            tickParticles(null, { h: 32 });
-            drawParticles();
-            drawGhost(t);
+            // decay expressions to zero when face lost
+            for (const k in S.exp) S.exp[k] *= 0.92;
         }
+
+        const c = creatureColor(S.exp, t);
+
+        // draw fixed board — always visible
+        drawBg();
+        drawBody(c, t);
+        drawEars(c);
+        drawFaceHole(S.hasFace);
+        drawNose(S.hasFace);
+        drawBoard(c);
+
+        if (S.hasFace) tickParticles(c);
+        S.particles = S.particles.filter(p => {
+            p.x += p.vx; p.y += p.vy; p.life -= 0.014;
+            return p.life > 0;
+        });
+        drawParticles();
 
         drawDebug(ts);
     }
